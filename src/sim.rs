@@ -38,8 +38,6 @@ struct Creature {
     /// Current energy level.
     energy: u32,
     kind: Kind,
-    /// Ticks until this predator excretes a poop pellet (0 for prey).
-    poop_timer: u32,
 }
 
 /// The 8 compass directions (cardinals first, then diagonals).
@@ -284,11 +282,6 @@ impl Sim {
                 Kind::Prey => self.cfg.initial_energy,
                 Kind::Predator => self.cfg.predator_initial_energy,
             };
-            let poop_timer = if kind == Kind::Predator {
-                1 + self.rng.below(self.cfg.predator_poop_interval.max(1))
-            } else {
-                0
-            };
             self.creatures.push(Creature {
                 x,
                 y,
@@ -296,7 +289,6 @@ impl Sim {
                 dy,
                 energy,
                 kind,
-                poop_timer,
             });
         }
     }
@@ -306,7 +298,6 @@ impl Sim {
         self.sense_and_steer();
         self.move_creatures();
         self.eat();
-        self.poop_system();
         self.decay_poop();
         self.metabolise();
         self.reproduce();
@@ -342,11 +333,6 @@ impl Sim {
         let x = self.rng.below(self.w as u32) as u16;
         let y = self.rng.below(self.h as u32) as u16;
         let (dx, dy) = random_heading(&mut self.rng);
-        let poop_timer = if kind == Kind::Predator {
-            1 + self.rng.below(self.cfg.predator_poop_interval.max(1))
-        } else {
-            0
-        };
         self.creatures.push(Creature {
             x,
             y,
@@ -354,7 +340,6 @@ impl Sim {
             dy,
             energy,
             kind,
-            poop_timer,
         });
     }
 
@@ -362,28 +347,6 @@ impl Sim {
         let x = self.rng.below(self.w as u32) as u16;
         let y = self.rng.below(self.h as u32) as u16;
         self.food[y as usize * self.w as usize + x as usize] = true;
-    }
-
-    /// Each predator excretes a poop pellet on its own cell once its timer expires.
-    ///
-    /// This is the entry point of the recycling loop: predators turn what they eat into
-    /// waste, and that waste is what eventually becomes food for the prey.
-    fn poop_system(&mut self) {
-        let interval = self.cfg.predator_poop_interval.max(1);
-        for c in &mut self.creatures {
-            if c.kind != Kind::Predator {
-                continue;
-            }
-            if c.poop_timer > 0 {
-                c.poop_timer -= 1;
-            }
-            if c.poop_timer == 0 {
-                let idx = c.y as usize * self.w as usize + c.x as usize;
-                self.poop[idx] = self.cfg.poop_decay_ticks.max(1) as u8;
-                // Desync: reset to a random phase in [1, interval].
-                c.poop_timer = 1 + self.rng.below(interval);
-            }
-        }
     }
 
     /// Age every poop pellet; when one fully matures it becomes a single food pellet
@@ -564,6 +527,7 @@ impl Sim {
         // ── 2. Predators consume the nearest prey within Chebyshev distance ≤ 1. ──
         let mut eaten_prey: Vec<usize> = Vec::new();
         let mut gains: Vec<(usize, u32)> = Vec::new(); // (predator index, energy gained)
+        let mut meals: Vec<usize> = Vec::new(); // cells where a predator ate (poop drops here)
         let catch_pct = (self.cfg.predator_catch_chance * 100.0) as u32;
 
         for (pi, p) in self.creatures.iter().enumerate() {
@@ -582,6 +546,7 @@ impl Sim {
                         let gain = (q.energy as f64 * self.cfg.predator_prey_energy_gain) as u32;
                         gains.push((pi, gain));
                         eaten_prey.push(qi);
+                        meals.push(p.y as usize * self.w as usize + p.x as usize);
                     }
                     break; // one prey per predator per tick, caught or not
                 }
@@ -590,6 +555,21 @@ impl Sim {
 
         for (pi, gain) in gains {
             self.creatures[pi].energy += gain;
+        }
+        // Predators only excrete waste *after* eating: each meal drops a small cluster of
+        // poop pellets around the predator. Those grow over time and become food later.
+        for cell in meals {
+            let cx = (cell % self.w as usize) as i32;
+            let cy = (cell / self.w as usize) as i32;
+            const OFFSETS: [(i32, i32); 9] = [
+                (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1),
+            ];
+            for &(dx, dy) in OFFSETS.iter().take(self.cfg.poop_per_meal.min(OFFSETS.len())) {
+                let x = (cx + dx).clamp(0, self.w as i32 - 1) as u16;
+                let y = (cy + dy).clamp(0, self.h as i32 - 1) as u16;
+                self.poop[y as usize * self.w as usize + x as usize] =
+                    self.cfg.poop_decay_ticks.max(1) as u8;
+            }
         }
         if !eaten_prey.is_empty() {
             // Remove from the back first so earlier indices stay valid.
@@ -649,7 +629,6 @@ impl Sim {
                             self.cfg.initial_energy,
                             self.w,
                             self.h,
-                            self.cfg.predator_poop_interval,
                         ));
                         prey_left -= 1;
                     }
@@ -667,7 +646,6 @@ impl Sim {
                             self.cfg.predator_initial_energy,
                             self.w,
                             self.h,
-                            self.cfg.predator_poop_interval,
                         ));
                         pred_left -= 1;
                     }
@@ -694,7 +672,6 @@ impl Sim {
         energy: u32,
         w: u16,
         h: u16,
-        poop_interval: u32,
     ) -> Creature {
         let (dx, dy) = if rng.below(10) < 3 {
             random_heading(rng)
@@ -703,11 +680,6 @@ impl Sim {
         };
         let x = (parent.x as i32 + parent.dx as i32).clamp(0, w as i32 - 1) as u16;
         let y = (parent.y as i32 + parent.dy as i32).clamp(0, h as i32 - 1) as u16;
-        let poop_timer = if kind == Kind::Predator {
-            1 + rng.below(poop_interval.max(1))
-        } else {
-            0
-        };
         Creature {
             x,
             y,
@@ -715,7 +687,6 @@ impl Sim {
             dy,
             energy,
             kind,
-            poop_timer,
         }
     }
 
@@ -842,7 +813,6 @@ mod tests {
             dy: 0,
             energy: 10,
             kind: Kind::Prey,
-            poop_timer: 0,
         };
         sim.creatures.push(prey);
         sim.food[5 * 20 + 5] = true;
@@ -869,7 +839,6 @@ mod tests {
             dy: 0,
             energy: prey_energy,
             kind: Kind::Prey,
-            poop_timer: 0,
         });
         sim.creatures.push(Creature {
             x: 6,
@@ -878,7 +847,6 @@ mod tests {
             dy: 0,
             energy: 10,
             kind: Kind::Predator,
-            poop_timer: 0,
         });
 
         let pred_before = 10u32;
@@ -905,7 +873,6 @@ mod tests {
             dy: 0,
             energy: cost,
             kind: Kind::Prey,
-            poop_timer: 0,
         }); // starved
         sim.creatures.push(Creature {
             x: 2,
@@ -914,7 +881,6 @@ mod tests {
             dy: 0,
             energy: 10,
             kind: Kind::Prey,
-            poop_timer: 0,
         }); // healthy
 
         sim.metabolise();
@@ -937,7 +903,6 @@ mod tests {
             dy: 0,
             energy: threshold + 20,
             kind: Kind::Prey,
-            poop_timer: 0,
         });
 
         let before = sim.prey_count();
@@ -962,7 +927,6 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Prey,
-            poop_timer: 0,
         });
         sim.food[5 * 20 + 8] = true; // food to the right
 
@@ -986,7 +950,6 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Prey,
-            poop_timer: 0,
         });
         sim.creatures.push(Creature {
             x: 8,
@@ -995,7 +958,6 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Predator,
-            poop_timer: 0,
         });
 
         sim.sense_and_steer();
@@ -1021,7 +983,6 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Predator,
-            poop_timer: 0,
         });
         sim.creatures.push(Creature {
             x: 8,
@@ -1030,7 +991,6 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Prey,
-            poop_timer: 0,
         });
 
         sim.sense_and_steer();
@@ -1126,10 +1086,12 @@ mod tests {
     }
 
     #[test]
-    fn predators_produce_poop() {
-        let cfg = test_config();
+    fn predators_poop_after_eating() {
+        let mut cfg = test_config();
+        cfg.predator_catch_chance = 1.0; // make the catch deterministic
         let mut sim = Sim::new(20, 10, &cfg);
         sim.creatures.clear();
+        sim.food = vec![false; 20 * 10];
         sim.poop = vec![0; 20 * 10];
 
         sim.creatures.push(Creature {
@@ -1137,16 +1099,23 @@ mod tests {
             y: 5,
             dx: 1,
             dy: 0,
+            energy: 30,
+            kind: Kind::Prey,
+        });
+        sim.creatures.push(Creature {
+            x: 6,
+            y: 5,
+            dx: -1,
+            dy: 0,
             energy: 50,
             kind: Kind::Predator,
-            poop_timer: 1,
         });
 
         let before = sim.poop_count();
-        sim.poop_system();
+        sim.eat();
         assert!(
             sim.poop_count() > before,
-            "predator should drop a poop pellet"
+            "predator should drop poop after eating"
         );
     }
 

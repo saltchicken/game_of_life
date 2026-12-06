@@ -40,8 +40,8 @@ predator_sense_radius = 8
 # loop: predator → poop → food → prey → predator.
 # How many ticks a poop pellet takes to mature (grow) into a food pellet
 poop_decay_ticks = 20
-# Ticks between poops for each predator (lower = more waste = more food)
-predator_poop_interval = 2
+# How many poop pellets a predator drops per meal (predators only excrete after eating)
+poop_per_meal = 5
 
 # ── Population ────────────────────────────────────────────────────────────────
 # Healthy start: many more prey than predators. A predator-heavy start is

@@ -49,9 +49,9 @@ pub struct Config {
     /// How many ticks a poop pellet takes to mature (grow) into a food pellet.
     #[serde(default = "Config::default_poop_decay_ticks")]
     pub poop_decay_ticks: u32,
-    /// Ticks between poops for each predator (lower = more waste = more food).
-    #[serde(default = "Config::default_predator_poop_interval")]
-    pub predator_poop_interval: u32,
+    /// How many poop pellets a predator drops per meal (predators only excrete after eating).
+    #[serde(default = "Config::default_poop_per_meal")]
+    pub poop_per_meal: usize,
 
     // ── Population ────────────────────────────────────────
     /// Number of prey to spawn initially.
@@ -92,7 +92,7 @@ impl Config {
             predator_repro_cost: 30,
             predator_sense_radius: 8,
             poop_decay_ticks: 20,
-            predator_poop_interval: 2,
+            poop_per_meal: 5,
             initial_prey: 120,
             initial_predators: 5,
             initial_food: 60,
@@ -120,9 +120,9 @@ impl Config {
         20
     }
 
-    /// Serde default for `predator_poop_interval` (keeps old config files loading).
-    fn default_predator_poop_interval() -> u32 {
-        10
+    /// Serde default for `poop_per_meal` (keeps old config files loading).
+    fn default_poop_per_meal() -> usize {
+        5
     }
 }
 
@@ -160,7 +160,7 @@ mod tests {
         );
         assert!(cfg.predator_sense_radius > 0);
         assert!(cfg.poop_decay_ticks > 0);
-        assert!(cfg.predator_poop_interval > 0);
+        assert!(cfg.poop_per_meal > 0);
         assert!(cfg.initial_prey > 0);
         assert!(cfg.initial_predators > 0);
         assert!(cfg.initial_food > 0);
