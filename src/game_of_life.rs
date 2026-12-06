@@ -19,8 +19,8 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule};
 use bevy_ecs::world::World;
 use ratatui::style::Color;
 
-use super::color::hsv_to_rgb;
-use super::rng::{Rng, seed_from_time};
+use crate::color::hsv_to_rgb;
+use crate::rng::{Rng, seed_from_time};
 
 /// Cells die of old age after this many generations, so no pattern (even a still-life) can
 /// persist forever — the colony is always evolving.

@@ -10,7 +10,9 @@
 //!   * `p` or `Space` — pause / resume
 //!   * Mouse movement — paints new life onto the grid
 
-mod effects;
+mod color;
+mod game_of_life;
+mod rng;
 
 use std::io;
 use std::thread;
@@ -25,7 +27,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::style::Color;
 
-use effects::BevyGameOfLife;
+use game_of_life::BevyGameOfLife;
 
 /// Target frame interval (~30 FPS).
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);

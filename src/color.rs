@@ -1,4 +1,4 @@
-//! Colour-space helpers shared by the effects.
+//! Colour-space helpers.
 
 /// Convert HSV (h in degrees, s and v in [0,1]) to an RGB tuple of u8s.
 pub(crate) fn hsv_to_rgb(h: f64, s: f64, v: f64) -> (u8, u8, u8) {
