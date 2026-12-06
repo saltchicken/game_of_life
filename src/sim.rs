@@ -140,6 +140,20 @@ fn poop_color(remaining: u8, total: u32) -> (u8, u8, u8) {
     hsv_to_rgb(hue, 0.55, 0.35 + t * 0.35)
 }
 
+/// Poop glyph: **grows** from a small dot (fresh) into a big circle (ripe, about to
+/// decompose into food). This reverses the old "big circle → dots" look so a pellet
+/// visibly *grows* over its lifetime before it bursts into a cluster of food.
+fn poop_glyph(remaining: u8, total: u32) -> char {
+    let t = (1.0 - remaining as f64 / total.max(1) as f64).clamp(0.0, 1.0);
+    if t < 0.34 {
+        '·' // fresh: small dot
+    } else if t < 0.67 {
+        '•' // mid-life: medium dot
+    } else {
+        '●' // ripe: big circle, about to decompose into food
+    }
+}
+
 // ── Simulation ───────────────────────────────────────────────────────────────
 
 /// A bounded, fully-contained ecosystem.
@@ -735,7 +749,7 @@ impl Sim {
                 let idx = y as usize * self.w as usize + x as usize;
                 if self.poop[idx] > 0 {
                     let cell = &mut buf[(ox + x, oy + y)];
-                    cell.set_char('●');
+                    cell.set_char(poop_glyph(self.poop[idx], self.cfg.poop_decay_ticks));
                     let (r, g, b) = poop_color(self.poop[idx], self.cfg.poop_decay_ticks);
                     cell.set_fg(Color::Rgb(r, g, b));
                 }
@@ -1175,6 +1189,17 @@ mod tests {
             "poop should decompose into food"
         );
         assert_eq!(sim.poop[idx], 0, "the poop pellet should be consumed");
+    }
+
+    #[test]
+    fn poop_glyph_grows_with_age() {
+        let total = 20u32;
+        // Fresh (full remaining) is the smallest dot.
+        assert_eq!(poop_glyph(total as u8, total), '·');
+        // Mid-life is the medium dot.
+        assert_eq!(poop_glyph((total / 2) as u8, total), '•');
+        // Ripe (about to decompose) is the big circle.
+        assert_eq!(poop_glyph(1, total), '●');
     }
 
     #[test]

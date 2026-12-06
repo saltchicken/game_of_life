@@ -3,7 +3,8 @@
 //!
 //!   * **Prey** (green→yellow arrows `→←↓↑`) — eat food pellets, flee predators.
 //!   * **Predators** (cyan→blue chevrons `><v^`) — hunt prey, gain energy by eating them.
-//!   * **Poop** (brown dots `●`) — predators excrete waste, which decomposes into food over time.
+//!   * **Poop** (brown→green, grows `·` → `●`) — predators excrete waste that grows over
+//!     time, then decomposes into a cluster of food.
 //!   * **Food** (green dots `·`) — grows from decomposed poop; press `f` to drop an extra cluster.
 //!
 //! The arena is enclosed by a visible border (the walls). Creatures bounce off the walls
