@@ -3,9 +3,9 @@
 //!
 //!   * **Prey** (green→yellow arrows `→←↓↑`) — eat food pellets, flee predators.
 //!   * **Predators** (cyan→blue chevrons `><v^`) — hunt prey, gain energy by eating them.
-//!   * **Poop** (brown→green, grows `·` → `●`) — predators excrete waste that grows over
-//!     time, then decomposes into a cluster of food.
-//!   * **Food** (green dots `·`) — grows from decomposed poop; press `f` to drop an extra cluster.
+//!   * **Poop** (brown→green, grows `·` → `•` → `❋`) — predators excrete waste that grows over
+//!     time, then decomposes into a food pellet.
+//!   * **Food** (green flower `✿`) — grows from decomposed poop; press `f` to drop an extra pellet.
 //!
 //! The arena is enclosed by a visible border (the walls). Creatures bounce off the walls
 //! and can never leave the window.
@@ -200,7 +200,7 @@ fn draw_hud(buf: &mut Buffer, width: u16, y: u16, sim: &Sim, paused: bool, speed
     seg!(&sim.prey_count().to_string(), prey_c);
     seg!("   ^ pred ", pred_c);
     seg!(&sim.predator_count().to_string(), pred_c);
-    seg!("   ● food ", food_c);
+    seg!("   ✿ food ", food_c);
     seg!(&sim.food_count().to_string(), food_c);
     seg!("   · poop ", poop_c);
     seg!(&sim.poop_count().to_string(), poop_c);

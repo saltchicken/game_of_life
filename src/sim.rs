@@ -140,9 +140,8 @@ fn poop_color(remaining: u8, total: u32) -> (u8, u8, u8) {
     hsv_to_rgb(hue, 0.55, 0.35 + t * 0.35)
 }
 
-/// Poop glyph: **grows** from a small dot (fresh) into a big circle (ripe, about to
-/// decompose into food). This reverses the old "big circle → dots" look so a pellet
-/// visibly *grows* over its lifetime before it bursts into a cluster of food.
+/// Poop glyph: **grows** from a small dot (fresh) into a starburst (ripe, about to
+/// decompose into food). It never uses a big circle.
 fn poop_glyph(remaining: u8, total: u32) -> char {
     let t = (1.0 - remaining as f64 / total.max(1) as f64).clamp(0.0, 1.0);
     if t < 0.34 {
@@ -150,7 +149,7 @@ fn poop_glyph(remaining: u8, total: u32) -> char {
     } else if t < 0.67 {
         '•' // mid-life: medium dot
     } else {
-        '●' // ripe: big circle, about to decompose into food
+        '❋' // ripe: starburst, about to decompose into food
     }
 }
 
@@ -739,12 +738,12 @@ impl Sim {
             }
         }
 
-        // Food (creatures overwrite on top). Ripe food is a big circle.
+        // Food (creatures overwrite on top). Ripe food is a small flower, never a circle.
         for y in 0..self.h {
             for x in 0..self.w {
                 if self.food[y as usize * self.w as usize + x as usize] {
                     let cell = &mut buf[(ox + x, oy + y)];
-                    cell.set_char('●').set_fg(Color::Rgb(0, 200, 80));
+                    cell.set_char('✿').set_fg(Color::Rgb(0, 200, 80));
                 }
             }
         }
@@ -1181,8 +1180,8 @@ mod tests {
         assert_eq!(poop_glyph(total as u8, total), '·');
         // Mid-life is the medium dot.
         assert_eq!(poop_glyph((total / 2) as u8, total), '•');
-        // Ripe (about to decompose) is the big circle.
-        assert_eq!(poop_glyph(1, total), '●');
+        // Ripe (about to decompose) is a starburst, never a big circle.
+        assert_eq!(poop_glyph(1, total), '❋');
     }
 
     #[test]

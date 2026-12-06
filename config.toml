@@ -52,4 +52,4 @@ initial_food = 60
 
 # ── Rendering ─────────────────────────────────────────────────────────────────
 # Target frame interval in milliseconds (~30 FPS = 33)
-frame_interval_ms = 120
+frame_interval_ms = 60
