@@ -21,24 +21,10 @@ use bevy_ecs::world::World;
 use ratatui::style::Color;
 
 use crate::color::hsv_to_rgb;
+use crate::config::Config;
 use crate::rng::{Rng, seed_from_time};
 
-// ── Tuning constants ─────────────────────────────────────────────────────────
 
-/// Energy gained from eating one food pellet.
-const FOOD_ENERGY: u32 = 10;
-/// Energy lost per tick (metabolism).
-const METABOLISM_COST: u32 = 1;
-/// Energy threshold above which a creature can reproduce.
-const REPRODUCE_THRESHOLD: u32 = 40;
-/// Starting energy for newly spawned creatures.
-const INITIAL_ENERGY: u32 = 25;
-/// How far (in cells, Euclidean) a creature can sense food.
-const SENSE_RADIUS: usize = 6;
-/// Number of creatures to spawn initially.
-const INITIAL_CREATURES: usize = 8;
-/// Initial food pellets to scatter.
-const INITIAL_FOOD: usize = 20;
 
 // ── Components ───────────────────────────────────────────────────────────────
 
@@ -93,6 +79,19 @@ struct Cursor {
 #[derive(Resource)]
 struct CursorActive(bool);
 
+/// Simulation tuning parameters (loaded from `config.toml`).
+#[derive(Resource, Clone)]
+struct SimConfig {
+    /// Energy gained from eating one food pellet.
+    food_energy: u32,
+    /// Energy lost per tick (metabolism).
+    metabolism_cost: u32,
+    /// Energy threshold above which a creature can reproduce.
+    reproduce_threshold: u32,
+    /// How far (in cells, Euclidean) a creature can sense food.
+    sense_radius: usize,
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /// The 8 compass directions.
@@ -139,8 +138,8 @@ fn heading_to_char(dx: i8, dy: i8) -> char {
 
 /// Colour for a given energy level: starving creatures are dim red/orange,
 /// healthy ones are yellow-green, and well-fed (reproduction-ready) ones glow cyan.
-fn color_for_energy(energy: u32) -> (u8, u8, u8) {
-    let t = (energy as f64 / REPRODUCE_THRESHOLD as f64).min(1.0);
+fn color_for_energy(energy: u32, threshold: u32) -> (u8, u8, u8) {
+    let t = (energy as f64 / threshold as f64).min(1.0);
     let hue = 10.0 + t * 170.0; // orange → cyan
     let sat = 0.9 - t * 0.2;
     let val = 0.35 + t * 0.65; // dim → bright
@@ -219,7 +218,7 @@ fn sense_and_steer(world: &mut World) {
         .map(|(e, _, pos, hd)| (e, pos.x, pos.y, hd.dx, hd.dy))
         .collect();
 
-    let radius_sq = (SENSE_RADIUS * SENSE_RADIUS) as i32;
+    let radius_sq = (world.resource::<SimConfig>().sense_radius.pow(2)) as i32;
 
     for (entity, cx, cy, old_dx, old_dy) in creatures {
         // Find the nearest food within SENSE_RADIUS.
@@ -305,7 +304,8 @@ fn eat(world: &mut World) {
             food_list.swap_remove(idx); // one creature eats this pellet
 
             let current = world.entity(*creature).get::<Energy>().map(|e| e.0).unwrap_or(0);
-            world.entity_mut(*creature).insert(Energy(current + FOOD_ENERGY));
+            let food_energy = world.resource::<SimConfig>().food_energy;
+            world.entity_mut(*creature).insert(Energy(current + food_energy));
         }
     }
 
@@ -316,6 +316,8 @@ fn eat(world: &mut World) {
 
 /// Drain energy from every creature; starved creatures die.
 fn metabolise(world: &mut World) {
+    let metabolism_cost = world.resource::<SimConfig>().metabolism_cost;
+
     let creatures: Vec<(Entity, u32)> = world
         .query::<(Entity, &Creature, &Energy)>()
         .iter(world)
@@ -324,10 +326,10 @@ fn metabolise(world: &mut World) {
 
     let mut to_remove: Vec<Entity> = Vec::new();
     for (entity, energy) in creatures {
-        if energy <= METABOLISM_COST {
+        if energy <= metabolism_cost {
             to_remove.push(entity);
         } else {
-            world.entity_mut(entity).insert(Energy(energy - METABOLISM_COST));
+            world.entity_mut(entity).insert(Energy(energy - metabolism_cost));
         }
     }
 
@@ -341,6 +343,7 @@ fn reproduce(world: &mut World) {
     let w = world.resource::<Grid>().width as usize;
     let h = world.resource::<Grid>().height as usize;
     let max_pop = (w * h) / 4;
+    let threshold = world.resource::<SimConfig>().reproduce_threshold;
 
     let creature_count = world.query::<(Entity, &Creature)>().iter(world).count();
     if creature_count >= max_pop {
@@ -352,7 +355,7 @@ fn reproduce(world: &mut World) {
     {
         let mut query = world.query::<(Entity, &Creature, &Position, &Heading, &Energy)>();
         for (e, _, pos, heading, energy) in query.iter(world) {
-            if energy.0 > REPRODUCE_THRESHOLD {
+            if energy.0 > threshold {
                 reproducers.push((e, pos.x, pos.y, heading.dx, heading.dy));
             }
         }
@@ -404,7 +407,7 @@ pub(crate) struct Ecosystem {
 }
 
 impl Ecosystem {
-    pub(crate) fn new(width: u16, height: u16) -> Self {
+    pub(crate) fn new(width: u16, height: u16, config: &Config) -> Self {
         let width = width.max(1);
         let height = height.max(1);
 
@@ -416,9 +419,15 @@ impl Ecosystem {
         });
         world.insert_resource(CursorActive(false));
         world.insert_resource(SeedRng(Rng::new(seed_from_time())));
+        world.insert_resource(SimConfig {
+            food_energy: config.food_energy,
+            metabolism_cost: config.metabolism_cost,
+            reproduce_threshold: config.reproduce_threshold,
+            sense_radius: config.sense_radius,
+        });
 
         // Spawn initial creatures at random positions with random headings.
-        for _ in 0..INITIAL_CREATURES {
+        for _ in 0..config.initial_creatures {
             let x = world.resource_mut::<SeedRng>().0.below(width as u32) as u16;
             let y = world.resource_mut::<SeedRng>().0.below(height as u32) as u16;
             let (dx, dy) = random_heading(&mut world);
@@ -426,12 +435,12 @@ impl Ecosystem {
                 Creature,
                 Position { x, y },
                 Heading { dx, dy },
-                Energy(INITIAL_ENERGY),
+                Energy(config.initial_energy),
             ));
         }
 
         // Scatter initial food so creatures have something to eat right away.
-        for _ in 0..INITIAL_FOOD {
+        for _ in 0..config.initial_food {
             let x = world.resource_mut::<SeedRng>().0.below(width as u32) as u16;
             let y = world.resource_mut::<SeedRng>().0.below(height as u32) as u16;
             world.spawn((Food, Position { x, y }));
@@ -462,20 +471,20 @@ impl Ecosystem {
             world,
             schedule,
             palette: core::array::from_fn(|i| {
-                let energy = (i as f64 / 255.0 * REPRODUCE_THRESHOLD as f64) as u32;
-                let (r, g, b) = color_for_energy(energy);
+                let energy = (i as f64 / 255.0 * config.reproduce_threshold as f64) as u32;
+                let (r, g, b) = color_for_energy(energy, config.reproduce_threshold);
                 Color::Rgb(r, g, b)
             }),
         }
     }
 
-    pub(crate) fn resize(&mut self, width: u16, height: u16) {
+    pub(crate) fn resize(&mut self, width: u16, height: u16, config: &Config) {
         let width = width.max(1);
         let height = height.max(1);
         if width == self.width && height == self.height {
             return;
         }
-        *self = Self::new(width, height);
+        *self = Self::new(width, height, config);
     }
 
     pub(crate) fn tick(&mut self) {
@@ -542,7 +551,7 @@ impl Ecosystem {
             if (cx as usize) < max_x && (cy as usize) < max_y {
                 let cell = &mut buf[(ox + cx as u16, oy + cy as u16)];
                 cell.set_char(heading_to_char(dx, dy));
-                let idx = ((energy as f64 / REPRODUCE_THRESHOLD as f64).min(1.0) * 255.0) as usize;
+                let idx = ((energy as f64 / self.world.resource::<SimConfig>().reproduce_threshold as f64).min(1.0) * 255.0) as usize;
                 cell.set_fg(self.palette[idx]);
             }
         }
@@ -552,6 +561,25 @@ impl Ecosystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A default config for tests.
+    fn test_config() -> Config {
+        Config::defaults()
+    }
+
+    /// Set up a minimal world with the required resources for system-level tests.
+    fn setup_world(width: u16, height: u16) -> World {
+        let mut world = World::new();
+        world.insert_resource(Grid { width, height });
+        world.insert_resource(SeedRng(Rng::new(42)));
+        world.insert_resource(SimConfig {
+            food_energy: 10,
+            metabolism_cost: 1,
+            reproduce_threshold: 40,
+            sense_radius: 6,
+        });
+        world
+    }
 
     /// Count entities carrying the [`Creature`] component.
     fn creature_count(world: &mut World) -> usize {
@@ -565,7 +593,8 @@ mod tests {
 
     #[test]
     fn ecosystem_ticks_and_changes() {
-        let mut eco = Ecosystem::new(80, 24);
+        let cfg = test_config();
+        let mut eco = Ecosystem::new(80, 24, &cfg);
         let before_creatures = creature_count(&mut eco.world);
         let before_food = food_count(&mut eco.world);
         for _ in 0..50 {
@@ -582,9 +611,10 @@ mod tests {
 
     #[test]
     fn ecosystem_resizes() {
-        let mut eco = Ecosystem::new(80, 24);
+        let cfg = test_config();
+        let mut eco = Ecosystem::new(80, 24, &cfg);
         for (w, h) in [(1u16, 1), (200, 50), (3, 7), (100, 30)] {
-            eco.resize(w, h);
+            eco.resize(w, h, &cfg);
             assert_eq!(eco.width, w.max(1));
             assert_eq!(eco.height, h.max(1));
             for _ in 0..20 {
@@ -595,7 +625,8 @@ mod tests {
 
     #[test]
     fn ecosystem_degenerate_one_by_one() {
-        let mut eco = Ecosystem::new(1, 1);
+        let cfg = test_config();
+        let mut eco = Ecosystem::new(1, 1, &cfg);
         for _ in 0..50 {
             eco.tick();
         }
@@ -604,7 +635,8 @@ mod tests {
 
     #[test]
     fn ecosystem_spawns_food_over_time() {
-        let mut eco = Ecosystem::new(40, 20);
+        let cfg = test_config();
+        let mut eco = Ecosystem::new(40, 20, &cfg);
         let initial = food_count(&mut eco.world);
         for _ in 0..20 {
             spawn_food(&mut eco.world);
@@ -617,9 +649,7 @@ mod tests {
 
     #[test]
     fn ecosystem_creatures_eat_food() {
-        let mut world = World::new();
-        world.insert_resource(Grid { width: 20, height: 10 });
-        world.insert_resource(SeedRng(Rng::new(42)));
+        let mut world = setup_world(20, 10);
 
         // Place a creature and food at the same position.
         let creature = world.spawn((
@@ -632,9 +662,10 @@ mod tests {
 
         eat(&mut world);
 
+        let food_energy = world.resource::<SimConfig>().food_energy;
         assert_eq!(
             world.entity(creature).get::<Energy>().unwrap().0,
-            10 + FOOD_ENERGY,
+            10 + food_energy,
             "creature should gain energy from eating"
         );
         assert_eq!(food_count(&mut world), 0, "food should be consumed");
@@ -642,12 +673,11 @@ mod tests {
 
     #[test]
     fn ecosystem_metabolism_kills_starved() {
-        let mut world = World::new();
-        world.insert_resource(Grid { width: 20, height: 10 });
-        world.insert_resource(SeedRng(Rng::new(42)));
+        let mut world = setup_world(20, 10);
+        let cost = world.resource::<SimConfig>().metabolism_cost;
 
-        // Creature with energy at or below METABOLISM_COST should die.
-        let _starved = world.spawn((Creature, Energy(METABOLISM_COST))).id();
+        // Creature with energy at or below metabolism cost should die.
+        let _starved = world.spawn((Creature, Energy(cost))).id();
         // Creature with more energy should survive.
         let healthy = world.spawn((Creature, Energy(10))).id();
 
@@ -658,23 +688,22 @@ mod tests {
         assert_eq!(after, before - 1, "starved creature should be removed");
         assert_eq!(
             world.entity(healthy).get::<Energy>().unwrap().0,
-            10 - METABOLISM_COST,
-            "healthy creature should lose exactly METABOLISM_COST"
+            10 - cost,
+            "healthy creature should lose exactly the metabolism cost"
         );
     }
 
     #[test]
     fn ecosystem_reproduction_splits_energy() {
-        let mut world = World::new();
-        world.insert_resource(Grid { width: 40, height: 20 });
-        world.insert_resource(SeedRng(Rng::new(42)));
+        let mut world = setup_world(40, 20);
+        let threshold = world.resource::<SimConfig>().reproduce_threshold;
 
         // Creature well above the reproduction threshold.
         let parent = world.spawn((
             Creature,
             Position { x: 10, y: 10 },
             Heading { dx: 1, dy: 0 },
-            Energy(REPRODUCE_THRESHOLD + 20),
+            Energy(threshold + 20),
         )).id();
 
         let before = creature_count(&mut world);
@@ -685,16 +714,14 @@ mod tests {
         // Parent should have lost energy to the child.
         let parent_energy = world.entity(parent).get::<Energy>().unwrap().0;
         assert!(
-            parent_energy < REPRODUCE_THRESHOLD + 20,
+            parent_energy < threshold + 20,
             "parent should have less energy after reproduction"
         );
     }
 
     #[test]
     fn ecosystem_drop_food_at_cursor() {
-        let mut world = World::new();
-        world.insert_resource(Grid { width: 20, height: 10 });
-        world.insert_resource(SeedRng(Rng::new(42)));
+        let mut world = setup_world(20, 10);
         world.insert_resource(Cursor { x: 5, y: 5 });
         world.insert_resource(CursorActive(true));
 
@@ -714,11 +741,9 @@ mod tests {
 
     #[test]
     fn ecosystem_sense_and_steer_toward_food() {
-        let mut world = World::new();
-        world.insert_resource(Grid { width: 20, height: 10 });
-        world.insert_resource(SeedRng(Rng::new(42)));
+        let mut world = setup_world(20, 10);
 
-        // Creature at (5,5) heading right; food at (8,5) — should steer right.
+        // Creature at (5,5) heading left; food at (8,5) — should steer right.
         let creature = world.spawn((
             Creature,
             Position { x: 5, y: 5 },
@@ -736,9 +761,10 @@ mod tests {
 
     #[test]
     fn color_for_energy_gradient() {
-        let starving = color_for_energy(0);
-        let healthy = color_for_energy(REPRODUCE_THRESHOLD / 2);
-        let well_fed = color_for_energy(REPRODUCE_THRESHOLD);
+        let threshold = 40u32;
+        let starving = color_for_energy(0, threshold);
+        let healthy = color_for_energy(threshold / 2, threshold);
+        let well_fed = color_for_energy(threshold, threshold);
 
         // Well-fed should be brighter (higher value channel) than starving.
         assert!(

@@ -1,0 +1,21 @@
+# ── Ecosystem simulation configuration ───────────────────────────────────────
+
+# Energy gained from eating one food pellet
+food_energy = 10
+# Energy lost per tick (metabolism)
+metabolism_cost = 1
+# Energy threshold above which a creature can reproduce
+reproduce_threshold = 40
+# Starting energy for newly spawned creatures
+initial_energy = 25
+# How far (in cells, Euclidean) a creature can sense food
+sense_radius = 6
+# Number of creatures to spawn initially
+initial_creatures = 8
+# Initial food pellets to scatter
+initial_food = 20
+
+# ── Rendering ────────────────────────────────────────────────────────────────
+
+# Target frame interval in milliseconds (~30 FPS = 33)
+frame_interval_ms = 33

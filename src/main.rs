@@ -11,6 +11,7 @@
 //!   * Mouse movement — drops food onto the grid
 
 mod color;
+mod config;
 mod ecosystem;
 mod rng;
 
@@ -27,16 +28,18 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::style::Color;
 
+use config::Config;
 use ecosystem::Ecosystem;
-
-/// Target frame interval (~30 FPS).
-const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 // ── main loop ─────────────────────────────────────────────────────────────────
 
-fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> {
+fn run(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>,>,
+    config: &Config,
+) -> io::Result<()> {
+    let frame_interval = Duration::from_millis(config.frame_interval_ms);
     let size = terminal.size()?;
-    let mut eco = Ecosystem::new(size.width, size.height);
+    let mut eco = Ecosystem::new(size.width, size.height, config);
 
     let mut paused = false;
 
@@ -55,7 +58,7 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> 
                 Event::Mouse(MouseEvent { column, row, .. }) => {
                     eco.set_cursor(column, row);
                 }
-                Event::Resize(w, h) => eco.resize(w, h),
+                Event::Resize(w, h) => eco.resize(w, h, config),
                 _ => {}
             }
         }
@@ -79,11 +82,17 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> 
             }
         })?;
 
-        thread::sleep(FRAME_INTERVAL);
+        thread::sleep(frame_interval);
     }
 }
 
 fn main() -> io::Result<()> {
+    // Load configuration (falls back to defaults if config.toml is missing).
+    let config = Config::load("config.toml").unwrap_or_else(|e| {
+        eprintln!("warning: {} — using defaults", e);
+        Config::defaults()
+    });
+
     enable_raw_mode()?;
     execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture)?;
 
@@ -91,7 +100,7 @@ fn main() -> io::Result<()> {
     let mut terminal = Terminal::new(backend)?;
     terminal.hide_cursor()?;
 
-    let result = run(&mut terminal);
+    let result = run(&mut terminal, &config);
 
     disable_raw_mode()?;
     execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
