@@ -31,16 +31,6 @@ impl Rng {
         }
         (self.next_u64() % n as u64) as u32
     }
-
-    /// Uniform float in `[0, 1)`.
-    pub(crate) fn unit(&mut self) -> f64 {
-        ((self.next_u64() >> 11) as f64) * (1.0 / 9_007_199_254_740_992.0)
-    }
-
-    /// Uniform float in `[lo, hi)`.
-    pub(crate) fn range(&mut self, lo: f64, hi: f64) -> f64 {
-        lo + self.unit() * (hi - lo)
-    }
 }
 
 /// Seed the PRNG from the wall clock so each run looks different.
@@ -64,8 +54,6 @@ mod tests {
         let mut rng = seeded();
         for _ in 0..10_000 {
             assert!(rng.below(64) < 64);
-            assert!((0.0..1.0).contains(&rng.unit()));
-            assert!((0.5..2.5).contains(&rng.range(0.5, 2.5)));
         }
     }
 

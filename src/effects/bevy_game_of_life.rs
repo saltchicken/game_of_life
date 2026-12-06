@@ -1,18 +1,16 @@
-//! An upgraded Conway's Game of Life driven by **Bevy's ECS** (`bevy_ecs`).
+//! Conway's Game of Life driven by **Bevy's ECS** (`bevy_ecs`).
 //!
-//! Unlike the classic [`game_of_life`](super::game_of_life) effect (a flat `Vec<bool>`),
-//! this version models every cell as a **Bevy entity** carrying components, keeps global
-//! state in **resources**, and advances the automaton through a **Bevy schedule of systems**:
+//! Every cell is a **Bevy entity** carrying components, global state lives in **resources**, and
+//! the automaton advances through a **Bevy schedule of systems**:
 //!
 //!   * `paint_system`  — plants young cells where the mouse cursor moves.
 //!   * `step_system`   — one B3/S23 generation; cells also die of old age (`MAX_AGE`).
 //!   * `seed_system`   — continuously plants fresh cells so it never goes static or extinct.
 //!
-//! Cells render as dim `o` glyphs that "grow in" (brighten) over their first generations like
-//! food accumulating, then mature toward cyan/blue as they age. The mouse can be used to "draw"
-//! new life onto the grid. Two mechanisms keep it **perpetually evolving**: cells die of old age
-//! (so no still-life persists forever) and a few fresh cells are seeded each generation (so the
-//! colony never dies out).
+//! Cells render as dim `o` glyphs that "grow in" (brighten) over their first generations, then
+//! mature toward cyan/blue as they age. Two mechanisms keep it **perpetually evolving**: cells
+//! die of old age (so no still-life persists forever) and a few fresh cells are seeded each
+//! generation (so the colony never dies out).
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -183,6 +181,8 @@ pub(crate) struct BevyGameOfLife {
     height: u16,
     world: World,
     schedule: Schedule,
+    /// Precomputed age → colour palette (index = age), so render does no HSV math per frame.
+    palette: [Color; 256],
 }
 
 impl BevyGameOfLife {
@@ -235,6 +235,10 @@ impl BevyGameOfLife {
             height,
             world,
             schedule,
+            palette: core::array::from_fn(|i| {
+                let (r, g, b) = color_for_age(i as u8);
+                Color::Rgb(r, g, b)
+            }),
         }
     }
 
@@ -275,22 +279,20 @@ impl BevyGameOfLife {
         for y in 0..h.min(area.height as usize) {
             for x in 0..w.min(area.width as usize) {
                 let cell = &mut buf[(ox + x as u16, oy + y as u16)];
-                let age = self
+                match self
                     .world
                     .entity(index[y * w + x])
                     .get::<Age>()
-                    .map(|a| a.0);
-                match age {
+                    .map(|a| a.0)
+                {
                     None => {
                         cell.set_char(' ');
                         cell.set_fg(Color::Reset);
                         cell.set_bg(Color::Reset);
                     }
                     Some(age) => {
-                        let age = age.min(255) as u8;
-                        let (r, g, b) = color_for_age(age);
                         cell.set_char('o');
-                        cell.set_fg(Color::Rgb(r, g, b));
+                        cell.set_fg(self.palette[age.min(255) as usize]);
                         cell.set_bg(Color::Reset);
                     }
                 }
