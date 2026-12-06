@@ -1,21 +1,44 @@
-# ── Ecosystem simulation configuration ───────────────────────────────────────
-
-# Energy gained from eating one food pellet
-food_energy = 10
-# Energy lost per tick (metabolism)
-metabolism_cost = 1
-# Energy threshold above which a creature can reproduce
-reproduce_threshold = 40
-# Starting energy for newly spawned creatures
+# ── Shared ────────────────────────────────────────────────────────────────────
+# Starting energy for newly spawned creatures (both types)
 initial_energy = 25
-# How far (in cells, Euclidean) a creature can sense food
-sense_radius = 6
-# Number of creatures to spawn initially
-initial_creatures = 8
-# Initial food pellets to scatter
-initial_food = 20
 
-# ── Rendering ────────────────────────────────────────────────────────────────
+# ── Prey ──────────────────────────────────────────────────────────────────────
+# Energy gained from eating one food pellet
+prey_food_energy = 10
+# Energy lost per tick (metabolism)
+prey_metabolism_cost = 1
+# Energy threshold above which a prey can reproduce
+prey_reproduce_threshold = 40
+# Energy the parent spends when it reproduces (child starts fresh at initial_energy).
+# Kept below the threshold so a parent never starves right after splitting.
+prey_repro_cost = 20
+# How far (in cells, Euclidean) a prey can sense food
+prey_sense_radius = 6
+# How far (in cells, Euclidean) a prey senses and flees from predators
+prey_flee_radius = 5
 
+# ── Predator ──────────────────────────────────────────────────────────────────
+# Starting energy for predators (bigger animals start with more)
+predator_initial_energy = 50
+# Fraction of the prey's energy transferred to the predator on kill (0.0–1.0)
+predator_prey_energy_gain = 0.8
+# Energy lost per tick (bigger animal, burns more)
+predator_metabolism_cost = 1
+# Energy threshold above which a predator can reproduce
+predator_reproduce_threshold = 60
+# Energy the parent spends when it reproduces (child starts fresh at
+# predator_initial_energy). Kept below the threshold so a parent survives.
+predator_repro_cost = 30
+# How far (in cells, Euclidean) a predator can sense prey
+predator_sense_radius = 8
+
+# ── Population ────────────────────────────────────────────────────────────────
+# Healthy start: many more prey than predators (~6:1). A predator-heavy start is
+# what used to wipe out the herd and then starve every predator.
+initial_prey = 50
+initial_predators = 8
+initial_food = 60
+
+# ── Rendering ─────────────────────────────────────────────────────────────────
 # Target frame interval in milliseconds (~30 FPS = 33)
 frame_interval_ms = 33
