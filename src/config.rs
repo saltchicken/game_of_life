@@ -46,12 +46,9 @@ pub struct Config {
     pub predator_sense_radius: usize,
 
     // ── Waste & recycling ─────────────────────────────────
-    /// How many ticks a poop pellet persists before decaying into food.
+    /// How many ticks a poop pellet takes to mature (grow) into a food pellet.
     #[serde(default = "Config::default_poop_decay_ticks")]
     pub poop_decay_ticks: u32,
-    /// How many food pellets one decayed poop pellet becomes (a small cluster).
-    #[serde(default = "Config::default_poop_food_yield")]
-    pub poop_food_yield: usize,
     /// Ticks between poops for each predator (lower = more waste = more food).
     #[serde(default = "Config::default_predator_poop_interval")]
     pub predator_poop_interval: u32,
@@ -81,22 +78,21 @@ impl Config {
     pub fn defaults() -> Self {
         Self {
             initial_energy: 25,
-            prey_food_energy: 15,
+            prey_food_energy: 60,
             prey_metabolism_cost: 1,
             prey_reproduce_threshold: 30,
             prey_repro_cost: 20,
             prey_sense_radius: 6,
             prey_flee_radius: 5,
             predator_initial_energy: 50,
-            predator_prey_energy_gain: 1.0,
+            predator_prey_energy_gain: 0.7,
             predator_catch_chance: 0.25,
             predator_metabolism_cost: 1,
             predator_reproduce_threshold: 150,
             predator_repro_cost: 30,
             predator_sense_radius: 8,
             poop_decay_ticks: 20,
-            poop_food_yield: 9,
-            predator_poop_interval: 6,
+            predator_poop_interval: 2,
             initial_prey: 120,
             initial_predators: 5,
             initial_food: 60,
@@ -122,11 +118,6 @@ impl Config {
     /// Serde default for `poop_decay_ticks` (keeps old config files loading).
     fn default_poop_decay_ticks() -> u32 {
         20
-    }
-
-    /// Serde default for `poop_food_yield` (keeps old config files loading).
-    fn default_poop_food_yield() -> usize {
-        8
     }
 
     /// Serde default for `predator_poop_interval` (keeps old config files loading).
@@ -169,7 +160,6 @@ mod tests {
         );
         assert!(cfg.predator_sense_radius > 0);
         assert!(cfg.poop_decay_ticks > 0);
-        assert!(cfg.poop_food_yield > 0);
         assert!(cfg.predator_poop_interval > 0);
         assert!(cfg.initial_prey > 0);
         assert!(cfg.initial_predators > 0);

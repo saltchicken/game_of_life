@@ -3,8 +3,8 @@
 initial_energy = 25
 
 # ── Prey ──────────────────────────────────────────────────────────────────────
-# Energy gained from eating one food pellet
-prey_food_energy = 15
+# Energy gained from eating one food pellet (a ripe poop is a big, hearty meal)
+prey_food_energy = 60
 # Energy lost per tick (metabolism)
 prey_metabolism_cost = 1
 # Energy threshold above which a prey can reproduce
@@ -21,7 +21,7 @@ prey_flee_radius = 5
 # Starting energy for predators (bigger animals start with more)
 predator_initial_energy = 50
 # Fraction of the prey's energy transferred to the predator on kill (0.0–1.0)
-predator_prey_energy_gain = 1.0
+predator_prey_energy_gain = 0.7
 # Chance (0.0–1.0) that an adjacent predator actually catches its prey; the rest slip away
 predator_catch_chance = 0.25
 # Energy lost per tick (bigger animal, burns more)
@@ -38,12 +38,10 @@ predator_sense_radius = 8
 # Food no longer spawns on its own. Instead predators excrete waste (poop), and
 # each poop pellet decomposes into a small cluster of food after a delay — a closed
 # loop: predator → poop → food → prey → predator.
-# How many ticks a poop pellet persists before it decays into food
+# How many ticks a poop pellet takes to mature (grow) into a food pellet
 poop_decay_ticks = 20
-# How many food pellets one decayed poop pellet becomes (1–9, a small cluster)
-poop_food_yield = 9
 # Ticks between poops for each predator (lower = more waste = more food)
-predator_poop_interval = 6
+predator_poop_interval = 2
 
 # ── Population ────────────────────────────────────────────────────────────────
 # Healthy start: many more prey than predators. A predator-heavy start is

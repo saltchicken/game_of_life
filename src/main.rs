@@ -200,9 +200,9 @@ fn draw_hud(buf: &mut Buffer, width: u16, y: u16, sim: &Sim, paused: bool, speed
     seg!(&sim.prey_count().to_string(), prey_c);
     seg!("   ^ pred ", pred_c);
     seg!(&sim.predator_count().to_string(), pred_c);
-    seg!("   · food ", food_c);
+    seg!("   ● food ", food_c);
     seg!(&sim.food_count().to_string(), food_c);
-    seg!("   ● poop ", poop_c);
+    seg!("   · poop ", poop_c);
     seg!(&sim.poop_count().to_string(), poop_c);
 
     if paused {

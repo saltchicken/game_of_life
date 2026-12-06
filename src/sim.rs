@@ -387,32 +387,15 @@ impl Sim {
         }
     }
 
-    /// Age every poop pellet; when one fully decomposes it becomes a small cluster of food.
+    /// Age every poop pellet; when one fully matures it becomes a single food pellet
+    /// (the ripe big circle) right where it was — no scattered cluster.
     fn decay_poop(&mut self) {
-        const OFFSETS: [(i32, i32); 9] = [
-            (0, 0),
-            (1, 0),
-            (-1, 0),
-            (0, 1),
-            (0, -1),
-            (1, 1),
-            (-1, 1),
-            (1, -1),
-            (-1, -1),
-        ];
-        let yield_n = self.cfg.poop_food_yield.min(OFFSETS.len());
         for i in 0..self.poop.len() {
             if self.poop[i] > 0 {
                 self.poop[i] -= 1;
                 if self.poop[i] == 0 {
-                    // Fully decomposed: release a cluster of food around this cell.
-                    let cx = (i % self.w as usize) as i32;
-                    let cy = (i / self.w as usize) as i32;
-                    for &(dx, dy) in OFFSETS.iter().take(yield_n) {
-                        let x = (cx + dx).clamp(0, self.w as i32 - 1) as u16;
-                        let y = (cy + dy).clamp(0, self.h as i32 - 1) as u16;
-                        self.food[y as usize * self.w as usize + x as usize] = true;
-                    }
+                    // Fully matured: this cell is now a ripe food pellet.
+                    self.food[i] = true;
                 }
             }
         }
@@ -756,12 +739,12 @@ impl Sim {
             }
         }
 
-        // Food (creatures overwrite on top).
+        // Food (creatures overwrite on top). Ripe food is a big circle.
         for y in 0..self.h {
             for x in 0..self.w {
                 if self.food[y as usize * self.w as usize + x as usize] {
                     let cell = &mut buf[(ox + x, oy + y)];
-                    cell.set_char('·').set_fg(Color::Rgb(0, 200, 80));
+                    cell.set_char('●').set_fg(Color::Rgb(0, 200, 80));
                 }
             }
         }
@@ -1233,4 +1216,5 @@ mod tests {
             SEEDS
         );
     }
+
 }
