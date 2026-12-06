@@ -1,17 +1,17 @@
-//! Conway's Game of Life driven by **Bevy's ECS**, rendered in the terminal with ratatui.
+//! Ecosystem simulation driven by **Bevy's ECS**, rendered in the terminal with ratatui.
 //!
-//! Every cell is a Bevy entity carrying components, global state lives in resources, and
-//! the automaton advances through a Bevy schedule of systems. Cells render as dim glyphs
-//! that "grow in" over their first generations, then mature toward cyan/blue as they age.
-//! The mouse can be used to paint new life onto the grid.
+//! Creatures wander a toroidal grid, seek and eat food that spawns over time, lose energy
+//! each tick (metabolism), reproduce when well-fed, and die when they starve. Creatures
+//! render as directional arrows coloured by energy level; food appears as green dots.
+//! The mouse can be used to drop food onto the grid.
 //!
 //! Controls:
 //!   * `q` or `Esc` — quit
 //!   * `p` or `Space` — pause / resume
-//!   * Mouse movement — paints new life onto the grid
+//!   * Mouse movement — drops food onto the grid
 
 mod color;
-mod game_of_life;
+mod ecosystem;
 mod rng;
 
 use std::io;
@@ -27,7 +27,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::style::Color;
 
-use game_of_life::BevyGameOfLife;
+use ecosystem::Ecosystem;
 
 /// Target frame interval (~30 FPS).
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);
@@ -36,7 +36,7 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> {
     let size = terminal.size()?;
-    let mut gol = BevyGameOfLife::new(size.width, size.height);
+    let mut eco = Ecosystem::new(size.width, size.height);
 
     let mut paused = false;
 
@@ -53,22 +53,22 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> 
                     paused = !paused;
                 }
                 Event::Mouse(MouseEvent { column, row, .. }) => {
-                    gol.set_cursor(column, row);
+                    eco.set_cursor(column, row);
                 }
-                Event::Resize(w, h) => gol.resize(w, h),
+                Event::Resize(w, h) => eco.resize(w, h),
                 _ => {}
             }
         }
 
         if !paused {
-            gol.tick();
+            eco.tick();
         }
 
         terminal.draw(|frame| {
-            gol.render(frame);
+            eco.render(frame);
 
             // Draw the effect name in the top-right corner.
-            let name = "Game of Life (Bevy)";
+            let name = "Ecosystem (Bevy)";
             let area = frame.area();
             let buf = frame.buffer_mut();
             for (i, ch) in name.chars().rev().enumerate() {
