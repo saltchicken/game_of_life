@@ -4,11 +4,11 @@ initial_energy = 25
 
 # ── Prey ──────────────────────────────────────────────────────────────────────
 # Energy gained from eating one food pellet
-prey_food_energy = 10
+prey_food_energy = 15
 # Energy lost per tick (metabolism)
 prey_metabolism_cost = 1
 # Energy threshold above which a prey can reproduce
-prey_reproduce_threshold = 40
+prey_reproduce_threshold = 30
 # Energy the parent spends when it reproduces (child starts fresh at initial_energy).
 # Kept below the threshold so a parent never starves right after splitting.
 prey_repro_cost = 20
@@ -21,24 +21,37 @@ prey_flee_radius = 5
 # Starting energy for predators (bigger animals start with more)
 predator_initial_energy = 50
 # Fraction of the prey's energy transferred to the predator on kill (0.0–1.0)
-predator_prey_energy_gain = 0.8
+predator_prey_energy_gain = 1.0
+# Chance (0.0–1.0) that an adjacent predator actually catches its prey; the rest slip away
+predator_catch_chance = 0.25
 # Energy lost per tick (bigger animal, burns more)
 predator_metabolism_cost = 1
 # Energy threshold above which a predator can reproduce
-predator_reproduce_threshold = 60
+predator_reproduce_threshold = 150
 # Energy the parent spends when it reproduces (child starts fresh at
 # predator_initial_energy). Kept below the threshold so a parent survives.
 predator_repro_cost = 30
 # How far (in cells, Euclidean) a predator can sense prey
 predator_sense_radius = 8
 
+# ── Waste & recycling ─────────────────────────────────────────────────────────
+# Food no longer spawns on its own. Instead predators excrete waste (poop), and
+# each poop pellet decomposes into a small cluster of food after a delay — a closed
+# loop: predator → poop → food → prey → predator.
+# How many ticks a poop pellet persists before it decays into food
+poop_decay_ticks = 20
+# How many food pellets one decayed poop pellet becomes (1–9, a small cluster)
+poop_food_yield = 9
+# Ticks between poops for each predator (lower = more waste = more food)
+predator_poop_interval = 6
+
 # ── Population ────────────────────────────────────────────────────────────────
-# Healthy start: many more prey than predators (~6:1). A predator-heavy start is
+# Healthy start: many more prey than predators. A predator-heavy start is
 # what used to wipe out the herd and then starve every predator.
-initial_prey = 50
-initial_predators = 8
+initial_prey = 120
+initial_predators = 5
 initial_food = 60
 
 # ── Rendering ─────────────────────────────────────────────────────────────────
 # Target frame interval in milliseconds (~30 FPS = 33)
-frame_interval_ms = 33
+frame_interval_ms = 120

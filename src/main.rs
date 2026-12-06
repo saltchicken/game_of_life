@@ -3,7 +3,8 @@
 //!
 //!   * **Prey** (green→yellow arrows `→←↓↑`) — eat food pellets, flee predators.
 //!   * **Predators** (cyan→blue chevrons `><v^`) — hunt prey, gain energy by eating them.
-//!   * **Food** (green dots `·`) — spawn continuously; the mouse can drop extra clusters.
+//!   * **Poop** (brown dots `●`) — predators excrete waste, which decomposes into food over time.
+//!   * **Food** (green dots `·`) — grows from decomposed poop; press `f` to drop an extra cluster.
 //!
 //! The arena is enclosed by a visible border (the walls). Creatures bounce off the walls
 //! and can never leave the window.
@@ -12,7 +13,8 @@
 //!   * `q` / `Esc` — quit
 //!   * `p` / `Space` — pause / resume
 //!   * `+` / `-` — speed up / slow down (1×–8×)
-//!   * Mouse move — drop a cluster of food at the cursor
+//!   * `r` / `t` — inject prey / predators at the cursor
+//!   * `f` — drop a cluster of food at the cursor
 
 mod color;
 mod config;
@@ -88,10 +90,12 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: &Config) -
                     // Inject creatures at the cursor (or arena centre) to rebalance.
                     KeyCode::Char('r') => sim.inject_prey(6),
                     KeyCode::Char('t') => sim.inject_predator(3),
+                    // Drop a cluster of food at the cursor (or arena centre).
+                    KeyCode::Char('f') => sim.drop_food(),
                     _ => {}
                 },
                 Event::Mouse(MouseEvent { column, row, .. }) => {
-                    // Convert terminal coords to interior coords (subtract the wall offset).
+                    // Track the cursor (interior coords) as the injection/drop target.
                     sim.set_cursor(column.saturating_sub(1), row.saturating_sub(1));
                 }
                 Event::Resize(w, h) => {
@@ -188,14 +192,17 @@ fn draw_hud(buf: &mut Buffer, width: u16, y: u16, sim: &Sim, paused: bool, speed
     let prey_c = Color::Rgb(120, 220, 80);
     let pred_c = Color::Rgb(90, 160, 240);
     let food_c = Color::Rgb(0, 200, 80);
+    let poop_c = Color::Rgb(150, 110, 60);
 
     seg!(" terrarium ", Color::Rgb(130, 130, 150));
-    seg!("● prey ", prey_c);
+    seg!("→ prey ", prey_c);
     seg!(&sim.prey_count().to_string(), prey_c);
-    seg!("   ▲ pred ", pred_c);
+    seg!("   ^ pred ", pred_c);
     seg!(&sim.predator_count().to_string(), pred_c);
     seg!("   · food ", food_c);
     seg!(&sim.food_count().to_string(), food_c);
+    seg!("   ● poop ", poop_c);
+    seg!(&sim.poop_count().to_string(), poop_c);
 
     if paused {
         seg!("   ⏸ PAUSED", Color::Yellow);
@@ -204,7 +211,7 @@ fn draw_hud(buf: &mut Buffer, width: u16, y: u16, sim: &Sim, paused: bool, speed
     }
 
     seg!(
-        "   q quit · p pause · +/- speed · r prey · t predator · mouse food",
+        "   q quit · p pause · +/- speed · r prey · t predator · f food",
         Color::DarkGray
     );
 }

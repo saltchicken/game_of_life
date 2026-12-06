@@ -31,6 +31,9 @@ pub struct Config {
     pub predator_initial_energy: u32,
     /// Fraction of the prey's energy transferred to the predator on kill.
     pub predator_prey_energy_gain: f64,
+    /// Chance (0.0–1.0) that an adjacent predator actually catches its prey; the rest slip away.
+    #[serde(default = "Config::default_predator_catch_chance")]
+    pub predator_catch_chance: f64,
     /// Energy lost per tick (bigger animal, burns more).
     pub predator_metabolism_cost: u32,
     /// Energy threshold above which a predator can reproduce.
@@ -41,6 +44,17 @@ pub struct Config {
     pub predator_repro_cost: u32,
     /// How far (in cells, Euclidean) a predator can sense prey.
     pub predator_sense_radius: usize,
+
+    // ── Waste & recycling ─────────────────────────────────
+    /// How many ticks a poop pellet persists before decaying into food.
+    #[serde(default = "Config::default_poop_decay_ticks")]
+    pub poop_decay_ticks: u32,
+    /// How many food pellets one decayed poop pellet becomes (a small cluster).
+    #[serde(default = "Config::default_poop_food_yield")]
+    pub poop_food_yield: usize,
+    /// Ticks between poops for each predator (lower = more waste = more food).
+    #[serde(default = "Config::default_predator_poop_interval")]
+    pub predator_poop_interval: u32,
 
     // ── Population ────────────────────────────────────────
     /// Number of prey to spawn initially.
@@ -67,20 +81,24 @@ impl Config {
     pub fn defaults() -> Self {
         Self {
             initial_energy: 25,
-            prey_food_energy: 10,
+            prey_food_energy: 15,
             prey_metabolism_cost: 1,
-            prey_reproduce_threshold: 40,
+            prey_reproduce_threshold: 30,
             prey_repro_cost: 20,
             prey_sense_radius: 6,
             prey_flee_radius: 5,
             predator_initial_energy: 50,
-            predator_prey_energy_gain: 0.6,
-            predator_metabolism_cost: 2,
-            predator_reproduce_threshold: 60,
+            predator_prey_energy_gain: 1.0,
+            predator_catch_chance: 0.25,
+            predator_metabolism_cost: 1,
+            predator_reproduce_threshold: 150,
             predator_repro_cost: 30,
             predator_sense_radius: 8,
-            initial_prey: 50,
-            initial_predators: 8,
+            poop_decay_ticks: 20,
+            poop_food_yield: 9,
+            predator_poop_interval: 6,
+            initial_prey: 120,
+            initial_predators: 5,
             initial_food: 60,
             frame_interval_ms: 33,
         }
@@ -94,6 +112,26 @@ impl Config {
     /// Serde default for `predator_repro_cost` (keeps old config files loading).
     fn default_predator_repro_cost() -> u32 {
         30
+    }
+
+    /// Serde default for `predator_catch_chance` (keeps old config files loading).
+    fn default_predator_catch_chance() -> f64 {
+        0.6
+    }
+
+    /// Serde default for `poop_decay_ticks` (keeps old config files loading).
+    fn default_poop_decay_ticks() -> u32 {
+        20
+    }
+
+    /// Serde default for `poop_food_yield` (keeps old config files loading).
+    fn default_poop_food_yield() -> usize {
+        8
+    }
+
+    /// Serde default for `predator_poop_interval` (keeps old config files loading).
+    fn default_predator_poop_interval() -> u32 {
+        10
     }
 }
 
@@ -122,6 +160,7 @@ mod tests {
         assert!(cfg.prey_flee_radius > 0);
         assert!(cfg.predator_initial_energy > 0);
         assert!((0.0..=1.0).contains(&cfg.predator_prey_energy_gain));
+        assert!((0.0..=1.0).contains(&cfg.predator_catch_chance));
         assert!(cfg.predator_metabolism_cost > 0);
         assert!(cfg.predator_reproduce_threshold > cfg.initial_energy);
         assert!(
@@ -129,6 +168,9 @@ mod tests {
             "repro cost must leave the parent alive"
         );
         assert!(cfg.predator_sense_radius > 0);
+        assert!(cfg.poop_decay_ticks > 0);
+        assert!(cfg.poop_food_yield > 0);
+        assert!(cfg.predator_poop_interval > 0);
         assert!(cfg.initial_prey > 0);
         assert!(cfg.initial_predators > 0);
         assert!(cfg.initial_food > 0);

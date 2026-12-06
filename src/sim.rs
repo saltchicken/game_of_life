@@ -4,9 +4,10 @@
 //!   * **Prey** (green→yellow arrows) — forage for food pellets, flee from predators.
 //!   * **Predators** (cyan→blue chevrons) — hunt prey, gaining energy by consuming them.
 //!
-//! Energy flows one way: `food → prey → predator`. Every creature burns energy each tick
-//! (metabolism), reproduces when well-fed, and dies when starved. Food pellets spawn
-//! continuously so the ecosystem never fully starves, and the mouse can drop extra food.
+//! Energy recycles in a closed loop: `predator → poop → food → prey → predator`. Every
+//! creature burns energy each tick (metabolism) and reproduces when well-fed. Predators
+//! excrete waste (poop), which decomposes into food pellets over time — the only source of
+//! new food. The mouse can also drop extra food or inject creatures to nudge the balance.
 //!
 //! **Containment is a hard invariant:** the grid is `[0, w) × [0, h)` with solid walls at
 //! every edge. Creatures *reflect* off the walls (their heading bounces) and can never
@@ -37,6 +38,8 @@ struct Creature {
     /// Current energy level.
     energy: u32,
     kind: Kind,
+    /// Ticks until this predator excretes a poop pellet (0 for prey).
+    poop_timer: u32,
 }
 
 /// The 8 compass directions (cardinals first, then diagonals).
@@ -130,6 +133,13 @@ fn predator_color(energy: u32, threshold: u32) -> (u8, u8, u8) {
     hsv_to_rgb(hue, 0.9, 0.4 + t * 0.6)
 }
 
+/// Poop colour: dark brown (fresh) → greenish (about to decompose into food).
+fn poop_color(remaining: u8, total: u32) -> (u8, u8, u8) {
+    let t = (1.0 - remaining as f64 / total.max(1) as f64).clamp(0.0, 1.0);
+    let hue = 30.0 + t * 90.0; // brown (30°) → green (120°)
+    hsv_to_rgb(hue, 0.55, 0.35 + t * 0.35)
+}
+
 // ── Simulation ───────────────────────────────────────────────────────────────
 
 /// A bounded, fully-contained ecosystem.
@@ -142,19 +152,25 @@ pub(crate) struct Sim {
     creatures: Vec<Creature>,
     /// Food occupancy, one bool per cell, indexed `y * w + x`.
     food: Vec<bool>,
+    /// Poop occupancy, one decay countdown (u8) per cell, indexed `y * w + x`.
+    /// 0 = empty; >0 = ticks remaining before it decomposes into food.
+    poop: Vec<u8>,
     /// Deterministic PRNG for all simulation randomness.
     rng: Rng,
     /// Tunable parameters (copied from [`Config`]).
     cfg: Config,
-    /// A pending mouse food-drop location (interior coords), consumed on the next tick.
-    pending_drop: Option<(u16, u16)>,
-    /// Last known cursor position (interior coords); used as the injection target.
+    /// Last known cursor position (interior coords); used as the injection/drop target.
     cursor: Option<(u16, u16)>,
 }
 
 impl Sim {
     /// Create a new ecosystem of `w × h` interior cells and pre-populate it.
     pub(crate) fn new(w: u16, h: u16, config: &Config) -> Self {
+        Self::new_with_seed(w, h, config, seed_from_time())
+    }
+
+    /// Create a new ecosystem with a deterministic PRNG seed (used by tests).
+    pub(crate) fn new_with_seed(w: u16, h: u16, config: &Config, seed: u64) -> Self {
         let w = w.max(1);
         let h = h.max(1);
 
@@ -163,9 +179,9 @@ impl Sim {
             h,
             creatures: Vec::new(),
             food: vec![false; (w as usize) * (h as usize)],
-            rng: Rng::new(seed_from_time()),
+            poop: vec![0; (w as usize) * (h as usize)],
+            rng: Rng::new(seed),
             cfg: config.clone(),
-            pending_drop: None,
             cursor: None,
         };
 
@@ -205,17 +221,28 @@ impl Sim {
 
         // Re-seed food for the new area (old layout no longer maps cleanly).
         self.food = vec![false; (w as usize) * (h as usize)];
+        self.poop = vec![0; (w as usize) * (h as usize)];
         for _ in 0..self.cfg.initial_food {
             self.place_random_food();
         }
     }
 
-    /// Record a mouse food-drop at interior coordinates `(x, y)` (clamped into bounds).
+    /// Record the cursor position (interior coords) as the injection/drop target.
     pub(crate) fn set_cursor(&mut self, x: u16, y: u16) {
         let cx = x.min(self.w.saturating_sub(1));
         let cy = y.min(self.h.saturating_sub(1));
         self.cursor = Some((cx, cy));
-        self.pending_drop = Some((cx, cy));
+    }
+
+    /// Plant a plus-shaped cluster of food at the cursor (or arena centre if unset).
+    pub(crate) fn drop_food(&mut self) {
+        let (cx, cy) = self.cursor.unwrap_or((self.w / 2, self.h / 2));
+        const OFFSETS: [(i32, i32); 5] = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)];
+        for (dx, dy) in OFFSETS {
+            let x = (cx as i32 + dx).clamp(0, self.w as i32 - 1) as u16;
+            let y = (cy as i32 + dy).clamp(0, self.h as i32 - 1) as u16;
+            self.food[y as usize * self.w as usize + x as usize] = true;
+        }
     }
 
     /// Inject `count` prey at the cursor (or arena centre if the mouse hasn't moved).
@@ -233,8 +260,10 @@ impl Sim {
         let (cx, cy) = self.cursor.unwrap_or((self.w / 2, self.h / 2));
         for _ in 0..count {
             // Small random scatter around the target, clamped into the arena.
-            let ox = (self.rng.below(3) as i32 - 1).clamp(-(cx as i32), self.w as i32 - 1 - cx as i32);
-            let oy = (self.rng.below(3) as i32 - 1).clamp(-(cy as i32), self.h as i32 - 1 - cy as i32);
+            let ox =
+                (self.rng.below(3) as i32 - 1).clamp(-(cx as i32), self.w as i32 - 1 - cx as i32);
+            let oy =
+                (self.rng.below(3) as i32 - 1).clamp(-(cy as i32), self.h as i32 - 1 - cy as i32);
             let x = (cx as i32 + ox) as u16;
             let y = (cy as i32 + oy) as u16;
             let (dx, dy) = random_heading(&mut self.rng);
@@ -242,17 +271,30 @@ impl Sim {
                 Kind::Prey => self.cfg.initial_energy,
                 Kind::Predator => self.cfg.predator_initial_energy,
             };
-            self.creatures.push(Creature { x, y, dx, dy, energy, kind });
+            let poop_timer = if kind == Kind::Predator {
+                1 + self.rng.below(self.cfg.predator_poop_interval.max(1))
+            } else {
+                0
+            };
+            self.creatures.push(Creature {
+                x,
+                y,
+                dx,
+                dy,
+                energy,
+                kind,
+                poop_timer,
+            });
         }
     }
 
     /// Advance the ecosystem by one tick.
     pub(crate) fn tick(&mut self) {
-        self.drop_pending_food();
-        self.spawn_food();
         self.sense_and_steer();
         self.move_creatures();
         self.eat();
+        self.poop_system();
+        self.decay_poop();
         self.metabolise();
         self.reproduce();
     }
@@ -277,12 +319,21 @@ impl Sim {
         self.food.iter().filter(|&&b| b).count()
     }
 
+    pub(crate) fn poop_count(&self) -> usize {
+        self.poop.iter().filter(|&&b| b > 0).count()
+    }
+
     // ── Spawning helpers ─────────────────────────────────────────────────────
 
     fn spawn_random(&mut self, kind: Kind, energy: u32) {
         let x = self.rng.below(self.w as u32) as u16;
         let y = self.rng.below(self.h as u32) as u16;
         let (dx, dy) = random_heading(&mut self.rng);
+        let poop_timer = if kind == Kind::Predator {
+            1 + self.rng.below(self.cfg.predator_poop_interval.max(1))
+        } else {
+            0
+        };
         self.creatures.push(Creature {
             x,
             y,
@@ -290,6 +341,7 @@ impl Sim {
             dy,
             energy,
             kind,
+            poop_timer,
         });
     }
 
@@ -299,40 +351,56 @@ impl Sim {
         self.food[y as usize * self.w as usize + x as usize] = true;
     }
 
-    /// Plant a plus-shaped cluster of food around `(cx, cy)`, clamped to the arena.
-    fn drop_pending_food(&mut self) {
-        let Some((cx, cy)) = self.pending_drop.take() else {
-            return;
-        };
-        const OFFSETS: [(i32, i32); 5] = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)];
-        for (dx, dy) in OFFSETS {
-            let x = (cx as i32 + dx).clamp(0, self.w as i32 - 1) as u16;
-            let y = (cy as i32 + dy).clamp(0, self.h as i32 - 1) as u16;
-            self.food[y as usize * self.w as usize + x as usize] = true;
+    /// Each predator excretes a poop pellet on its own cell once its timer expires.
+    ///
+    /// This is the entry point of the recycling loop: predators turn what they eat into
+    /// waste, and that waste is what eventually becomes food for the prey.
+    fn poop_system(&mut self) {
+        let interval = self.cfg.predator_poop_interval.max(1);
+        for c in &mut self.creatures {
+            if c.kind != Kind::Predator {
+                continue;
+            }
+            if c.poop_timer > 0 {
+                c.poop_timer -= 1;
+            }
+            if c.poop_timer == 0 {
+                let idx = c.y as usize * self.w as usize + c.x as usize;
+                self.poop[idx] = self.cfg.poop_decay_ticks.max(1) as u8;
+                // Desync: reset to a random phase in [1, interval].
+                c.poop_timer = 1 + self.rng.below(interval);
+            }
         }
     }
 
-    /// Spawn fresh food pellets each tick (up to a cap) so the ecosystem persists.
-    ///
-    /// The spawn rate **scales with the prey population**: a larger herd needs more
-    /// food to sustain itself, and a healthy prey base is what ultimately keeps the
-    /// predators alive. Without this, a big prey population starves and the whole
-    /// food chain collapses.
-    fn spawn_food(&mut self) {
-        let max_food = (self.w as usize * self.h as usize) / 8;
-        if max_food == 0 {
-            return;
-        }
-        let current = self.food.iter().filter(|&&b| b).count();
-        if current >= max_food {
-            return;
-        }
-        let prey = self.prey_count();
-        // Base trickle plus a per-prey contribution, so food supply tracks demand.
-        let target = 1 + prey / 5;
-        let n = target.min(max_food - current);
-        for _ in 0..n {
-            self.place_random_food();
+    /// Age every poop pellet; when one fully decomposes it becomes a small cluster of food.
+    fn decay_poop(&mut self) {
+        const OFFSETS: [(i32, i32); 9] = [
+            (0, 0),
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ];
+        let yield_n = self.cfg.poop_food_yield.min(OFFSETS.len());
+        for i in 0..self.poop.len() {
+            if self.poop[i] > 0 {
+                self.poop[i] -= 1;
+                if self.poop[i] == 0 {
+                    // Fully decomposed: release a cluster of food around this cell.
+                    let cx = (i % self.w as usize) as i32;
+                    let cy = (i / self.w as usize) as i32;
+                    for &(dx, dy) in OFFSETS.iter().take(yield_n) {
+                        let x = (cx + dx).clamp(0, self.w as i32 - 1) as u16;
+                        let y = (cy + dy).clamp(0, self.h as i32 - 1) as u16;
+                        self.food[y as usize * self.w as usize + x as usize] = true;
+                    }
+                }
+            }
         }
     }
 
@@ -500,6 +568,7 @@ impl Sim {
         // ── 2. Predators consume the nearest prey within Chebyshev distance ≤ 1. ──
         let mut eaten_prey: Vec<usize> = Vec::new();
         let mut gains: Vec<(usize, u32)> = Vec::new(); // (predator index, energy gained)
+        let catch_pct = (self.cfg.predator_catch_chance * 100.0) as u32;
 
         for (pi, p) in self.creatures.iter().enumerate() {
             if p.kind != Kind::Predator {
@@ -512,10 +581,13 @@ impl Sim {
                 let dx = (p.x as i32 - q.x as i32).abs();
                 let dy = (p.y as i32 - q.y as i32).abs();
                 if dx <= 1 && dy <= 1 {
-                    let gain = (q.energy as f64 * self.cfg.predator_prey_energy_gain) as u32;
-                    gains.push((pi, gain));
-                    eaten_prey.push(qi);
-                    break;
+                    // The catch is not guaranteed — prey can slip away even when cornered.
+                    if self.rng.below(100) < catch_pct {
+                        let gain = (q.energy as f64 * self.cfg.predator_prey_energy_gain) as u32;
+                        gains.push((pi, gain));
+                        eaten_prey.push(qi);
+                    }
+                    break; // one prey per predator per tick, caught or not
                 }
             }
         }
@@ -581,6 +653,7 @@ impl Sim {
                             self.cfg.initial_energy,
                             self.w,
                             self.h,
+                            self.cfg.predator_poop_interval,
                         ));
                         prey_left -= 1;
                     }
@@ -598,6 +671,7 @@ impl Sim {
                             self.cfg.predator_initial_energy,
                             self.w,
                             self.h,
+                            self.cfg.predator_poop_interval,
                         ));
                         pred_left -= 1;
                     }
@@ -624,6 +698,7 @@ impl Sim {
         energy: u32,
         w: u16,
         h: u16,
+        poop_interval: u32,
     ) -> Creature {
         let (dx, dy) = if rng.below(10) < 3 {
             random_heading(rng)
@@ -632,6 +707,11 @@ impl Sim {
         };
         let x = (parent.x as i32 + parent.dx as i32).clamp(0, w as i32 - 1) as u16;
         let y = (parent.y as i32 + parent.dy as i32).clamp(0, h as i32 - 1) as u16;
+        let poop_timer = if kind == Kind::Predator {
+            1 + rng.below(poop_interval.max(1))
+        } else {
+            0
+        };
         Creature {
             x,
             y,
@@ -639,6 +719,7 @@ impl Sim {
             dy,
             energy,
             kind,
+            poop_timer,
         }
     }
 
@@ -648,7 +729,20 @@ impl Sim {
     ///
     /// The caller is responsible for clearing the area and drawing the walls/HUD.
     pub(crate) fn render(&self, buf: &mut Buffer, ox: u16, oy: u16) {
-        // Food first (creatures overwrite on top).
+        // Poop first (bottom layer), then food, then creatures on top.
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let idx = y as usize * self.w as usize + x as usize;
+                if self.poop[idx] > 0 {
+                    let cell = &mut buf[(ox + x, oy + y)];
+                    cell.set_char('●');
+                    let (r, g, b) = poop_color(self.poop[idx], self.cfg.poop_decay_ticks);
+                    cell.set_fg(Color::Rgb(r, g, b));
+                }
+            }
+        }
+
+        // Food (creatures overwrite on top).
         for y in 0..self.h {
             for x in 0..self.w {
                 if self.food[y as usize * self.w as usize + x as usize] {
@@ -752,6 +846,7 @@ mod tests {
             dy: 0,
             energy: 10,
             kind: Kind::Prey,
+            poop_timer: 0,
         };
         sim.creatures.push(prey);
         sim.food[5 * 20 + 5] = true;
@@ -764,7 +859,8 @@ mod tests {
 
     #[test]
     fn predator_eats_adjacent_prey() {
-        let cfg = test_config();
+        let mut cfg = test_config();
+        cfg.predator_catch_chance = 1.0; // make the catch deterministic for this test
         let mut sim = Sim::new(20, 10, &cfg);
         sim.creatures.clear();
         sim.food = vec![false; 20 * 10];
@@ -777,6 +873,7 @@ mod tests {
             dy: 0,
             energy: prey_energy,
             kind: Kind::Prey,
+            poop_timer: 0,
         });
         sim.creatures.push(Creature {
             x: 6,
@@ -785,6 +882,7 @@ mod tests {
             dy: 0,
             energy: 10,
             kind: Kind::Predator,
+            poop_timer: 0,
         });
 
         let pred_before = 10u32;
@@ -811,6 +909,7 @@ mod tests {
             dy: 0,
             energy: cost,
             kind: Kind::Prey,
+            poop_timer: 0,
         }); // starved
         sim.creatures.push(Creature {
             x: 2,
@@ -819,6 +918,7 @@ mod tests {
             dy: 0,
             energy: 10,
             kind: Kind::Prey,
+            poop_timer: 0,
         }); // healthy
 
         sim.metabolise();
@@ -841,6 +941,7 @@ mod tests {
             dy: 0,
             energy: threshold + 20,
             kind: Kind::Prey,
+            poop_timer: 0,
         });
 
         let before = sim.prey_count();
@@ -865,6 +966,7 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Prey,
+            poop_timer: 0,
         });
         sim.food[5 * 20 + 8] = true; // food to the right
 
@@ -888,6 +990,7 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Prey,
+            poop_timer: 0,
         });
         sim.creatures.push(Creature {
             x: 8,
@@ -896,6 +999,7 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Predator,
+            poop_timer: 0,
         });
 
         sim.sense_and_steer();
@@ -921,6 +1025,7 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Predator,
+            poop_timer: 0,
         });
         sim.creatures.push(Creature {
             x: 8,
@@ -929,6 +1034,7 @@ mod tests {
             dy: 0,
             energy: 20,
             kind: Kind::Prey,
+            poop_timer: 0,
         });
 
         sim.sense_and_steer();
@@ -954,14 +1060,14 @@ mod tests {
     }
 
     #[test]
-    fn mouse_drop_plants_food_cluster() {
+    fn drop_food_plants_cluster_at_cursor() {
         let cfg = test_config();
         let mut sim = Sim::new(20, 10, &cfg);
         sim.food = vec![false; 20 * 10];
 
         let before = sim.food_count();
         sim.set_cursor(5, 5);
-        sim.drop_pending_food();
+        sim.drop_food();
 
         assert!(sim.food_count() > before, "should plant a food cluster");
     }
@@ -1021,5 +1127,85 @@ mod tests {
             assert_ne!(prey_char(dx, dy), '•');
             assert_ne!(predator_char(dx, dy), '·');
         }
+    }
+
+    #[test]
+    fn predators_produce_poop() {
+        let cfg = test_config();
+        let mut sim = Sim::new(20, 10, &cfg);
+        sim.creatures.clear();
+        sim.poop = vec![0; 20 * 10];
+
+        sim.creatures.push(Creature {
+            x: 5,
+            y: 5,
+            dx: 1,
+            dy: 0,
+            energy: 50,
+            kind: Kind::Predator,
+            poop_timer: 1,
+        });
+
+        let before = sim.poop_count();
+        sim.poop_system();
+        assert!(
+            sim.poop_count() > before,
+            "predator should drop a poop pellet"
+        );
+    }
+
+    #[test]
+    fn poop_decays_into_food() {
+        let cfg = test_config();
+        let mut sim = Sim::new(20, 10, &cfg);
+        sim.creatures.clear();
+        sim.food = vec![false; 20 * 10];
+        sim.poop = vec![0; 20 * 10];
+
+        // Place one fresh poop pellet.
+        let idx = 5 * 20 + 5;
+        sim.poop[idx] = cfg.poop_decay_ticks as u8;
+
+        let food_before = sim.food_count();
+        for _ in 0..cfg.poop_decay_ticks {
+            sim.decay_poop();
+        }
+        assert!(
+            sim.food_count() > food_before,
+            "poop should decompose into food"
+        );
+        assert_eq!(sim.poop[idx], 0, "the poop pellet should be consumed");
+    }
+
+    #[test]
+    fn ecosystem_sustains_without_autospawn() {
+        let cfg = test_config();
+        // Check robustness across several deterministic seeds: with no automatic food
+        // spawning, the closed predator → poop → food → prey loop must keep both
+        // populations alive (no extinction) for a long simulation.
+        const SEEDS: u64 = 8;
+        let mut survivors = 0u32;
+        for seed in 1..=SEEDS {
+            let mut sim = Sim::new_with_seed(60, 30, &cfg, seed);
+            for _ in 0..800 {
+                sim.tick();
+            }
+            if sim.prey_count() > 0 && sim.predator_count() > 0 {
+                survivors += 1;
+            } else {
+                eprintln!(
+                    "seed {} collapsed: prey={} pred={}",
+                    seed,
+                    sim.prey_count(),
+                    sim.predator_count()
+                );
+            }
+        }
+        assert!(
+            survivors == SEEDS as u32,
+            "ecosystem should sustain across all seeds (survived {}/{})",
+            survivors,
+            SEEDS
+        );
     }
 }
